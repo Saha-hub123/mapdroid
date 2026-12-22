@@ -1,5 +1,6 @@
 package org.mapdroid
 
+import android.util.Log
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.PrintWriter
@@ -10,6 +11,10 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class PmTilesHttpServer(private val reader: PmTilesReader) {
+    companion object {
+        private const val TAG = "PmTilesHttpServer"
+    }
+
     private var socket: ServerSocket? = null
     private val executor: ExecutorService = Executors.newCachedThreadPool()
     @Volatile
@@ -48,6 +53,7 @@ class PmTilesHttpServer(private val reader: PmTilesReader) {
             val parts = path.trim('/').split('/')
 
             var tileData: ByteArray? = null
+            var tileReadError: Exception? = null
             if (parts.size == 4 && parts[0] == "tiles") {
                 val z = parts[1].toIntOrNull()
                 val x = parts[2].toIntOrNull()
@@ -55,14 +61,18 @@ class PmTilesHttpServer(private val reader: PmTilesReader) {
                 if (z != null && x != null && y != null) {
                     try {
                         tileData = reader.getTile(z, x, y)
-                    } catch (_: Exception) {
-                        tileData = null
+                    } catch (exception: Exception) {
+                        tileReadError = exception
+                        Log.e(TAG, "Failed to read tile $z/$x/$y", exception)
                     }
                 }
             }
 
             val output = connection.getOutputStream()
-            if (tileData == null) {
+            if (tileReadError != null) {
+                val response = "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n".toByteArray()
+                output.write(response)
+            } else if (tileData == null) {
                 val response = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray()
                 output.write(response)
             } else {

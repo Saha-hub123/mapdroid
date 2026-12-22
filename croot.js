@@ -62,7 +62,7 @@ function handleReleaseData(data) {
     }
 
     const downloadUrl = apkAsset ? apkAsset.browser_download_url : DIRECT_DOWNLOAD_FALLBACK;
-    const fileSize = apkAsset ? formatBytes(apkAsset.size) : "~18 MB";
+    const fileSize = apkAsset ? formatBytes(apkAsset.size) : "Lihat ukuran di GitHub Release";
     const downloadCount = apkAsset ? (apkAsset.download_count || 0) : 0;
 
     // Update UI elements using croot's setInner
@@ -94,7 +94,7 @@ function setupFallback() {
     setInner("release-tag", "v1.0.x (Latest)");
     setInner("hero-version-badge", "Rilis Terbaru Siap Unduh");
     setInner("release-date", "Rilis Otomatis GitHub");
-    setInner("apk-size", "~18 MB");
+    setInner("apk-size", "Lihat ukuran di GitHub Release");
     setInner("download-count", "Aktif");
     setInner("direct-link-url", DIRECT_DOWNLOAD_FALLBACK);
 

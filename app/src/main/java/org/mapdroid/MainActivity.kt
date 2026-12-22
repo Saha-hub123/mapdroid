@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private var locationComponent: LocationComponent? = null
     private var pmTilesServer: PmTilesHttpServer? = null
     private var pmTilesFile: RandomAccessFile? = null
+    private var pmTilesReaderHeader: PmTilesReader.Header? = null
     private var pmTilesSetupStarted = false
 
     private lateinit var tvCurrentStyle: TextView
@@ -62,7 +63,7 @@ class MainActivity : AppCompatActivity() {
         private const val PERMISSION_REQUEST_LOCATION = 1001
         private val INDONESIA_CENTER = LatLng(-6.2088, 106.8456)
         private val SUKASARI_CENTER = LatLng(-6.8603109, 107.5858805)
-        private const val DEFAULT_ZOOM = 9.0
+        private const val PMTILES_CACHE_NAME = "kec-sukasari-v2.pmtiles"
         private const val PMTILES_URL =
             "https://odppzfwkmfbfprlroozf.supabase.co/storage/v1/object/public/pmtiles/kec-sukasari.pmtiles"
     }
@@ -141,7 +142,8 @@ class MainActivity : AppCompatActivity() {
     private fun loadPmTilesStyle() {
         val server = pmTilesServer
         if (server != null) {
-            val styleJson = createPmTilesStyle(server.port)
+            val header = pmTilesReaderHeader ?: return
+            val styleJson = createPmTilesStyle(server.port, header.minZoom, header.maxZoom)
             mapLibreMap?.setStyle(Style.Builder().fromJson(styleJson)) { style ->
                 if (hasLocationPermission()) {
                     activateLocation(style)
@@ -158,12 +160,17 @@ class MainActivity : AppCompatActivity() {
                     val cacheFile = preparePmTilesFile()
                     pmTilesFile = RandomAccessFile(cacheFile, "r")
                     val reader = PmTilesReader(pmTilesFile!!)
+                    pmTilesReaderHeader = reader.header
                     val serverInstance = PmTilesHttpServer(reader)
                     serverInstance.start()
                     pmTilesServer = serverInstance
                     runOnUiThread {
                         tvCurrentStyle.text = "Style: Supabase PMTiles"
-                        val styleJson = createPmTilesStyle(serverInstance.port)
+                        val styleJson = createPmTilesStyle(
+                            serverInstance.port,
+                            reader.header.minZoom,
+                            reader.header.maxZoom
+                        )
                         mapLibreMap?.setStyle(Style.Builder().fromJson(styleJson)) { style ->
                             if (hasLocationPermission()) {
                                 activateLocation(style)
@@ -188,8 +195,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun preparePmTilesFile(): File {
-        val file = File(cacheDir, "kec-sukasari.pmtiles")
-        if (file.exists() && file.length() > 127) return file
+        val file = File(cacheDir, PMTILES_CACHE_NAME)
+        if (file.exists() && file.length() > 127 && hasValidPmTilesHeader(file)) return file
 
         val tempFile = File(cacheDir, "kec-sukasari.pmtiles.download")
         tempFile.delete()
@@ -208,22 +215,42 @@ class MainActivity : AppCompatActivity() {
             }
         }
         connection.disconnect()
-        tempFile.renameTo(file)
+        if (!hasValidPmTilesHeader(tempFile)) {
+            tempFile.delete()
+            throw IllegalStateException("Downloaded PMTiles file has an invalid header")
+        }
+        if (!tempFile.renameTo(file)) {
+            tempFile.copyTo(file, overwrite = true)
+            tempFile.delete()
+        }
         return file
     }
 
-    private fun createPmTilesStyle(port: Int): String {
+    private fun hasValidPmTilesHeader(file: File): Boolean {
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                val magic = ByteArray(8)
+                raf.readFully(magic)
+                String(magic, 0, 7) == "PMTiles" && (magic[7].toInt() and 0xff) == 3
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun createPmTilesStyle(port: Int, minZoom: Int, maxZoom: Int): String {
         val tileUrl = "http://127.0.0.1:$port/tiles/{z}/{x}/{y}.pbf"
         return """
             {
               "version": 8,
               "name": "Sukasari PMTiles",
+              "glyphs": "https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
               "sources": {
                 "sukasari": {
                   "type": "vector",
                   "tiles": ["$tileUrl"],
-                  "minzoom": 0,
-                  "maxzoom": 15,
+                  "minzoom": $minZoom,
+                  "maxzoom": $maxZoom,
                   "attribution": "OpenStreetMap"
                 }
               },
@@ -237,9 +264,9 @@ class MainActivity : AppCompatActivity() {
                 {"id":"roads-casing","type":"line","source":"sukasari","source-layer":"roads","minzoom":3,"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#ffffff","line-width":{"stops":[[5,1],[12,5],[15,10]]}}},
                 {"id":"roads","type":"line","source":"sukasari","source-layer":"roads","minzoom":3,"layout":{"line-cap":"round","line-join":"round"},"paint":{"line-color":"#c7a96b","line-width":{"stops":[[5,0.5],[12,3],[15,7]]}}},
                 {"id":"boundaries","type":"line","source":"sukasari","source-layer":"boundaries","paint":{"line-color":"#9a9a9a","line-width":1}},
-                {"id":"roads-label","type":"symbol","source":"sukasari","source-layer":"roads","minzoom":12,"layout":{"text-field":"{name}","text-size":10,"text-font":["Open Sans Regular","Arial Unicode MS Regular"],"symbol-placement":"line"},"paint":{"text-color":"#4d4d4d","text-halo-color":"#ffffff","text-halo-width":1}},
-                {"id":"place-label","type":"symbol","source":"sukasari","source-layer":"places","layout":{"text-field":"{name}","text-size":{"stops":[[4,10],[12,14],[15,16]]}},"paint":{"text-color":"#333333","text-halo-color":"#ffffff","text-halo-width":1}},
-                {"id":"poi-label","type":"symbol","source":"sukasari","source-layer":"pois","minzoom":12,"layout":{"text-field":"{name}","text-size":11},"paint":{"text-color":"#7a4e2d","text-halo-color":"#ffffff","text-halo-width":1}}
+                {"id":"roads-label","type":"symbol","source":"sukasari","source-layer":"roads","minzoom":12,"layout":{"text-field":"{name}","text-size":10,"text-font":["Noto Sans Regular"],"symbol-placement":"line"},"paint":{"text-color":"#4d4d4d","text-halo-color":"#ffffff","text-halo-width":1}},
+                {"id":"place-label","type":"symbol","source":"sukasari","source-layer":"places","layout":{"text-field":"{name}","text-size":{"stops":[[4,10],[12,14],[15,16]]},"text-font":["Noto Sans Regular"]},"paint":{"text-color":"#333333","text-halo-color":"#ffffff","text-halo-width":1}},
+                {"id":"poi-label","type":"symbol","source":"sukasari","source-layer":"pois","minzoom":12,"layout":{"text-field":"{name}","text-size":11,"text-font":["Noto Sans Regular"]},"paint":{"text-color":"#7a4e2d","text-halo-color":"#ffffff","text-halo-width":1}}
               ]
             }
         """.trimIndent()

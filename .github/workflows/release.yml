@@ -1,4 +1,4 @@
-name: Auto Tag and Release Mapdroid APK
+name: Build and Release Mapdroid APK
 
 on:
   push:
@@ -9,91 +9,72 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: mapdroid-release
+  cancel-in-progress: false
+
 jobs:
   build-and-release:
-    name: Build & Publish Release APK
+    name: Build and publish APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Setup Gradle
+      - name: Set up Gradle 8.5
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.5'
 
-      - name: Build Release APK with Gradle
-        run: |
-          gradle assembleRelease -x lint -x test --stacktrace
+      - name: Build release APK
+        run: gradle assembleRelease -x lint -x test --stacktrace
 
-      - name: Verify PMTiles integration source
+      - name: Prepare release assets
+        id: release
+        shell: bash
         run: |
-          grep -F "kec-sukasari.pmtiles" app/src/main/java/org/mapdroid/MainActivity.kt
-          test -f app/src/main/java/org/mapdroid/PmTilesReader.kt
-          test -f app/src/main/java/org/mapdroid/PmTilesHttpServer.kt
+          tag="v1.0.${GITHUB_RUN_NUMBER}"
+          apk_source="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk_source"
+          cp "$apk_source" mapdroid.apk
+          cp "$apk_source" "mapdroid-${tag}.apk"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          ls -lh mapdroid.apk "mapdroid-${tag}.apk"
 
-      - name: Prepare APK Release Artifacts
-        id: prep
-        run: |
-          TAG="v1.0.${{ github.run_number }}"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          
-          # Find generated release APK
-          APK_SOURCE=$(find app/build/outputs/apk/release/ -name "*.apk" | head -n 1)
-          if [ -z "$APK_SOURCE" ]; then
-            echo "Release APK not found in app/build/outputs/apk/release/, searching in all outputs..."
-            APK_SOURCE=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
-          fi
-          
-          if [ -z "$APK_SOURCE" ]; then
-            echo "::error::No APK file generated!"
-            exit 1
-          fi
-          
-          echo "Found APK: $APK_SOURCE"
-          cp "$APK_SOURCE" mapdroid.apk
-          cp "$APK_SOURCE" "mapdroid-${TAG}.apk"
-          ls -lh mapdroid.apk
-
-      - name: Create GitHub Release and Upload APK
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.prep.outputs.tag }}
-          name: "Mapdroid Release ${{ steps.prep.outputs.tag }}"
-          body: |
-            ## 📱 Mapdroid - MapLibre Android Application
-            
-            Versi rilis otomatis: **${{ steps.prep.outputs.tag }}**
-            Komit: `${{ github.sha }}`
-            
-            ### ⬇️ Unduh Berkas APK Langsung
-            * 🔗 **[Unduh mapdroid.apk (Versi Terbaru)](https://github.com/${{ github.repository }}/releases/latest/download/mapdroid.apk)**
-            * 📦 **[Unduh mapdroid-${{ steps.prep.outputs.tag }}.apk](https://github.com/${{ github.repository }}/releases/download/${{ steps.prep.outputs.tag }}/mapdroid-${{ steps.prep.outputs.tag }}.apk)**
-
-            ### Integrasi Peta PMTiles
-            * Memuat `kec-sukasari.pmtiles` dari Supabase Storage.
-            * Menyediakan basemap vektor untuk wilayah Kecamatan Sukasari.
-            * Mendukung cache berkas PMTiles dan pembacaan MVT zoom 0–15.
-            
-            ### 📋 Panduan Instalasi di HP Android
-            1. Unduh berkas `mapdroid.apk` di atas.
-            2. Buka berkas APK yang telah diunduh.
-            3. Jika muncul peringatan keamanan instalasi, aktifkan **"Izinkan instalasi aplikasi dari sumber tidak dikenal" (Allow from unknown sources)**.
-            4. Klik **Install** dan tunggu hingga selesai.
-            5. Buka **Mapdroid** dan nikmati penjelajahan peta dengan MapLibre!
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Mapdroid ${{ steps.release.outputs.tag }}
+          make_latest: true
           draft: false
           prerelease: false
+          body: |
+            ## Mapdroid Android
+
+            APK release dibangun dari commit `${{ github.sha }}`.
+
+            ### Perubahan
+            - Cache PMTiles diperbarui saat aplikasi di-upgrade dan header archive divalidasi.
+            - Rentang zoom vector source mengikuti metadata PMTiles.
+            - Glyph Protomaps dimuat untuk label tempat, jalan, dan POI.
+            - Error pembacaan tile dicatat untuk membantu diagnosis.
+
+            ### Instalasi
+            Unduh `mapdroid.apk`, buka di Android, lalu izinkan pemasangan dari sumber ini jika diminta.
           files: |
             mapdroid.apk
-            mapdroid-${{ steps.prep.outputs.tag }}.apk
+            mapdroid-${{ steps.release.outputs.tag }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
