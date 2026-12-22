@@ -29,8 +29,19 @@ Proyek ini telah mengimplementasikan seluruh poin persyaratan tugas:
    - Fitur navigasi peta vektor berkecepatan tinggi.
    - Penanda lokasi (marker) interaktif beserta info koordinat Lintang (Lat) dan Bujur (Lng).
    - Pelacak lokasi GPS real-time (*My Location*) dengan kompas.
-   - Multi-style switcher (MapLibre Demo, OpenFreeMap Bright, Liberty, Positron).
+   - Multi-style switcher (Supabase PMTiles, MapLibre Demo, OpenFreeMap Bright, Liberty, Positron).
+   - Sumber vektor PMTiles langsung dari Supabase Storage untuk wilayah Kecamatan Sukasari, Bandung.
+   - PMTiles dipindai ke cache aplikasi lalu disajikan melalui server tile HTTP lokal agar dapat dibaca MapLibre Native Android.
    - Antarmuka modern Material Design 3.
+
+4. **Integrasi PMTiles Supabase**:
+   - Mengunduh `kec-sukasari.pmtiles` dari bucket publik Supabase pada penggunaan pertama.
+   - Menyimpan berkas PMTiles di cache aplikasi untuk penggunaan berikutnya.
+   - Mengonversi permintaan tile `{z}/{x}/{y}` menjadi tile MVT dari PMTiles.
+   - Menampilkan `bounds` Sukasari pada pembukaannya dan mendukung zoom level 0–15.
+
+   Sumber data:
+   `https://odppzfwkmfbfprlroozf.supabase.co/storage/v1/object/public/pmtiles/kec-sukasari.pmtiles`
 
 ---
 
@@ -76,7 +87,9 @@ mapdroid/
 │       └── main/
 │           ├── AndroidManifest.xml
 │           ├── java/org/mapdroid/
-│           │   └── MainActivity.kt    # Logika peta MapLibre, GPS & interaksi
+│           │   ├── MainActivity.kt         # Logika peta MapLibre, GPS & integrasi
+│           │   ├── PmTilesReader.kt        # Pembaca format PMTiles dan MVT
+│           │   └── PmTilesHttpServer.kt    # Server tile lokal untuk MapLibre
 │           └── res/
 │               ├── drawable/          # Vektor icon (lokasi, zoom, marker, layer)
 │               ├── layout/

@@ -35,6 +35,12 @@ jobs:
         run: |
           gradle assembleRelease -x lint -x test --stacktrace
 
+      - name: Verify PMTiles integration source
+        run: |
+          grep -F "kec-sukasari.pmtiles" app/src/main/java/org/mapdroid/MainActivity.kt
+          test -f app/src/main/java/org/mapdroid/PmTilesReader.kt
+          test -f app/src/main/java/org/mapdroid/PmTilesHttpServer.kt
+
       - name: Prepare APK Release Artifacts
         id: prep
         run: |
@@ -72,6 +78,11 @@ jobs:
             ### ⬇️ Unduh Berkas APK Langsung
             * 🔗 **[Unduh mapdroid.apk (Versi Terbaru)](https://github.com/${{ github.repository }}/releases/latest/download/mapdroid.apk)**
             * 📦 **[Unduh mapdroid-${{ steps.prep.outputs.tag }}.apk](https://github.com/${{ github.repository }}/releases/download/${{ steps.prep.outputs.tag }}/mapdroid-${{ steps.prep.outputs.tag }}.apk)**
+
+            ### Integrasi Peta PMTiles
+            * Memuat `kec-sukasari.pmtiles` dari Supabase Storage.
+            * Menyediakan basemap vektor untuk wilayah Kecamatan Sukasari.
+            * Mendukung cache berkas PMTiles dan pembacaan MVT zoom 0–15.
             
             ### 📋 Panduan Instalasi di HP Android
             1. Unduh berkas `mapdroid.apk` di atas.
